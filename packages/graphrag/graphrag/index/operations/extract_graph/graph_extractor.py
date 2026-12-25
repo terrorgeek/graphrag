@@ -106,7 +106,10 @@ class GraphExtractor:
                 )  # type: ignore
                 response_text = response.content
                 messages_builder.add_assistant_message(response_text)
-                results += response_text
+                # separate the responses: the last record of a response is not
+                # terminated by the model, so a bare concatenation fuses it
+                # with the first record of the next one
+                results += RECORD_DELIMITER + response_text
 
                 # if this is the final glean, don't bother updating the continuation flag
                 if i >= self._max_gleanings - 1:
@@ -132,7 +135,15 @@ class GraphExtractor:
         entities: list[dict[str, Any]] = []
         relationships: list[dict[str, Any]] = []
 
-        records = [r.strip() for r in result.split(record_delimiter)]
+        # the model ends its output with the completion delimiter instead of a
+        # record delimiter, so treat it as one: otherwise it stays glued to the
+        # last record (corrupting that relationship's weight)
+        records = [
+            r.strip()
+            for r in result.replace(COMPLETION_DELIMITER, record_delimiter).split(
+                record_delimiter
+            )
+        ]
 
         for raw_record in records:
             record = re.sub(r"^\(|\)$", "", raw_record.strip())
